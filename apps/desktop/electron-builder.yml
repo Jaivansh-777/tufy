@@ -14,6 +14,9 @@ linux:
   synopsis: A voice assistant that uses your Linux computer
   description: Talk or type, and the AI agent you choose works in your browser, desktop, terminal and files, with your approval.
   maintainer: Tufy contributors <272438260+Jaivansh-777@users.noreply.github.com>
+# The first ones are electron-builder's own list. Voice setup needs curl and bzip2.
+deb:
+  depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0', 'curl', 'bzip2']
 win:
   target: [nsis]
 nsis: { oneClick: true, perMachine: false }

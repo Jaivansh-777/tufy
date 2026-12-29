@@ -11,8 +11,10 @@
 - **File tracking** compares size and modification time, skips folders such as `node_modules`, and gives up above 20,000 files.
 - **Terminals** merge normal and error output, as every PTY does. Closed sessions come back as text, not as running programs.
 - **Remote computers** are not supported. You can run `ssh` in a terminal.
-- **Windows and macOS** are untested, and computer control reports itself as unavailable there.
-- **Packaged installers** do not exist yet.
-- **Voice** understands English only, and needs `pnpm voice:setup` on Linux. Without headphones, loud speakers can make the assistant interrupt itself.
+- **Windows** is an early preview, without voice or computer control. Agents installed as `.cmd` files, which is how npm installs them, are not found; use a version that installs an `.exe`. Stopping a program there always ends it at once.
+- **macOS** is untested and has no installer.
+- **Updates** are not automatic. Download the new version.
+- **Free models** belong to OpenCode, which can change or remove them and may limit use.
+- **Voice** understands English only, works on Linux only, and is set up from the Overview page. Without headphones, loud speakers can make the assistant interrupt itself.
 - **The Chrome extension** must be added by hand once. It cannot work on `chrome://` pages, the Chrome Web Store or inside embedded frames from other sites. Some sites show a captcha, which agents leave to you.
 - **Changing course mid-task** cancels the current turn and continues in the same session. A tool call already under way may still finish.

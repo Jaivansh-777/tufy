@@ -35,6 +35,6 @@ Only one core can use a data folder at a time.
 
 ## Voice and the floating assistant
 
-`pnpm voice:setup` installs speech recognition (Parakeet) and a voice (Kokoro) into `<data folder>/voice`. They load when you first talk and unload after two idle minutes, which frees over 1 GB.
+**Set up voice** on the Overview page, or `pnpm voice:setup`, installs speech recognition (Parakeet) and a voice (Kokoro) into `<data folder>/voice`. They load when you first talk and unload after two idle minutes, which frees over 1 GB.
 
 The orb talks to the first connected agent, or to the one in the `chatAgent` setting. Closing the main window leaves the assistant running; right-click it to open the window again or to quit. Running the app again with `--talk` toggles the microphone, so you can bind it to a system shortcut.
