@@ -1,11 +1,12 @@
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from 'node:child_process';
-import { constants, accessSync } from 'node:fs';
+import { constants, accessSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import {
   type AdapterInfo, type AgentCapabilities, type AgentCapability, type AgentConfig, type AgentEvent, type AgentHealth, type AgentState,
   type Logger, type Risk, AGENT_CAPABILITIES, Emitter, TufyError, UnsupportedOperationError, childEnv, errorMessage,
 } from '@tufy/shared';
+import { GROUP, killGroup } from '@tufy/shared/process';
 
 export interface AuthorizeRequest { capability: string; resource: string; summary: string; detail?: string; risk: Risk }
 
@@ -127,6 +128,8 @@ export abstract class BaseAdapter implements AgentAdapter {
 
 export function findExecutable(command: string): string | undefined {
   const candidates = command.includes('/') ? [path.resolve(command)] : (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, command));
+  // On Windows only real programs count. Batch wrappers (.cmd) cannot be started safely without a shell.
+  if (process.platform === 'win32') { const own = command.includes('\\') ? [command] : candidates; return own.flatMap((c) => (/\.exe$/i.test(c) ? [c] : [`${c}.exe`])).find((c) => existsSync(c)); }
   return candidates.find((c) => { try { accessSync(c, constants.X_OK); return true; } catch { return false; } });
 }
 export async function detectCli(command: string, versionArgs = ['--version']): Promise<Pick<AdapterInfo, 'installed' | 'version' | 'path'>> {
@@ -147,7 +150,7 @@ export class JsonLineProcess {
   #child: ChildProcessWithoutNullStreams; #stderr = ''; #exited = false;
 
   constructor(command: string, args: string[], o: { cwd: string; env: Record<string, string>; onNoise?: (line: string) => void }) {
-    const child = spawn(command, args, { cwd: o.cwd, env: o.env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(command, args, { cwd: o.cwd, env: o.env, ...GROUP, stdio: ['pipe', 'pipe', 'pipe'] });
     this.#child = child;
     child.stdin.on('error', () => {});
     child.stderr.setEncoding('utf8').on('data', (d: string) => { this.#stderr = (this.#stderr + d).slice(-4000); });
@@ -164,7 +167,7 @@ export class JsonLineProcess {
   get stderr() { return this.#stderr.trim(); }
   send(msg: unknown) { if (this.alive) this.#child.stdin.write(JSON.stringify(msg) + '\n'); }
   end(input?: string) { this.#child.stdin.end(input); }
-  signal(sig: NodeJS.Signals) { if (this.alive && this.#child.pid) { try { process.kill(-this.#child.pid, sig); } catch { /* already gone */ } } }
+  signal(sig: NodeJS.Signals) { if (this.alive && this.#child.pid) { try { killGroup(this.#child.pid, sig); } catch { /* already gone */ } } }
   async stop(graceMs = 1500) {
     if (!this.alive) return;
     const gone = new Promise<void>((r) => { this.onExit.on(() => r()); });

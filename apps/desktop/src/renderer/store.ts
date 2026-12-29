@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from 'react';
-import type { AdapterInfo, AgentSnapshot, Api, Approval, AuditEntry, ChromeStatus, ComputerStatus, CoreEvent, HandoffPackage, Method, ProviderStatus, ServerMessage, Settings, SystemHealth, Task, TaskEventRecord, TerminalInfo, ToolDescriptor, ToolSourceStatus } from '@tufy/shared';
+import type { AdapterInfo, AgentSnapshot, Api, Approval, AuditEntry, ChromeStatus, SetupStatus, ComputerStatus, CoreEvent, HandoffPackage, Method, ProviderStatus, ServerMessage, Settings, SystemHealth, Task, TaskEventRecord, TerminalInfo, ToolDescriptor, ToolSourceStatus } from '@tufy/shared';
 import type { Bridge } from '../preload/index.ts';
 declare global { interface Window { tufy: Bridge } }
 
 export interface State {
   link: 'starting' | 'connected' | 'lost' | 'failed'; linkError?: string;
   health?: SystemHealth; settings?: Settings; agents: AgentSnapshot[]; tasks: Task[]; events: Record<string, TaskEventRecord[]>; approvals: Approval[]; adapters: AdapterInfo[];
-  tools: ToolDescriptor[]; sources: ToolSourceStatus[]; providers: ProviderStatus[]; terminals: TerminalInfo[]; handoffs: HandoffPackage[]; audit: AuditEntry[]; computer?: ComputerStatus; chrome?: ChromeStatus; /** The latest thing an agent did. */ doing?: { text: string; at: number }; browserVersion: number; toasts: { id: number; text: string; tone: 'error' | 'ok' }[];
+  tools: ToolDescriptor[]; sources: ToolSourceStatus[]; providers: ProviderStatus[]; terminals: TerminalInfo[]; handoffs: HandoffPackage[]; audit: AuditEntry[]; computer?: ComputerStatus; chrome?: ChromeStatus; setup?: SetupStatus; /** The latest thing an agent did. */ doing?: { text: string; at: number }; browserVersion: number; toasts: { id: number; text: string; tone: 'error' | 'ok' }[];
 }
 let state: State = { link: 'starting', agents: [], tasks: [], events: {}, approvals: [], adapters: [], tools: [], sources: [], providers: [], terminals: [], handoffs: [], audit: [], browserVersion: 0, toasts: [] };
 const subs = new Set<() => void>(); let ws: WebSocket | undefined; let n = 0; const pending = new Map<number, { ok(v: any): void; no(e: Error): void }>(); const loaded = new Set<string>();
@@ -25,7 +25,7 @@ export async function act<T>(p: Promise<T>, done?: string): Promise<T | undefine
 
 const upsert = <T,>(list: T[], v: T, key: (x: T) => string) => { const i = list.findIndex((x) => key(x) === key(v)); return i < 0 ? [...list, v] : list.with(i, v); };
 export async function loadEvents(taskId: string) { if (loaded.has(taskId)) return; loaded.add(taskId); try { const got = await call('tasks.events', { taskId }); const last = got.at(-1)?.seq ?? 0; set({ events: { ...state.events, [taskId]: [...got, ...(state.events[taskId] ?? []).filter((e) => e.seq > last)] } }); } catch { loaded.delete(taskId); } }
-export const refresh = { providers: async () => set({ providers: await call('providers.list') }), adapters: async () => set({ adapters: await call('agents.adapters') }), settings: async () => set({ settings: await call('settings.get') }), tools: async () => { const [tools, sources] = await Promise.all([call('tools.list'), call('sources.list')]); set({ tools, sources }); } };
+export const refresh = { setup: async () => set({ setup: await call('setup.status') }), providers: async () => set({ providers: await call('providers.list') }), adapters: async () => set({ adapters: await call('agents.adapters') }), settings: async () => set({ settings: await call('settings.get') }), tools: async () => { const [tools, sources] = await Promise.all([call('tools.list'), call('sources.list')]); set({ tools, sources }); } };
 
 function apply(e: CoreEvent) {
   switch (e.type) {
@@ -43,6 +43,7 @@ function apply(e: CoreEvent) {
     case 'terminal.removed': return set({ terminals: state.terminals.filter((t) => t.id !== e.id) });
     case 'terminal.data': termData.forEach((f) => f(e)); return;
     case 'tool.execution': return e.execution.summary && e.execution.actor !== 'user' ? set({ doing: { text: e.execution.summary, at: Date.now() } }) : undefined;
+    case 'setup': return set({ setup: e.status });
     case 'chrome': return set({ chrome: e.status });
     case 'browser.changed': return set({ browserVersion: state.browserVersion + 1 });
     case 'computer': return set({ computer: e.status });

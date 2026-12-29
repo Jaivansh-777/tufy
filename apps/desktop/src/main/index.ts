@@ -25,6 +25,7 @@ function masterKey(): { key?: string; keySource: 'keyring' | 'env-key' } {
 
 /** Apps started from a launcher miss the PATH from shell profiles, and with it most agent CLIs. */
 function shellPath(): Promise<string> {
+  if (process.platform === 'win32') return Promise.resolve(process.env.PATH ?? '');
   return new Promise((resolve) => execFile(process.env.SHELL ?? '/bin/sh', ['-lc', 'env'], { timeout: 3000 }, (_e, out) => {
     const found = /^PATH=(.*)$/m.exec(out ?? '')?.[1] ?? ''; resolve([...new Set([...found.split(':'), ...(process.env.PATH ?? '').split(':'), path.join(homedir(), '.local/bin')])].filter(Boolean).join(':'));
   }));

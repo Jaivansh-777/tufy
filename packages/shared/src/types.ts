@@ -97,6 +97,9 @@ export interface Task {
   endedAt?: number;
 }
 
+export interface SetupItem { state: 'missing' | 'working' | 'ready' | 'error' | 'unsupported'; progress?: number; detail?: string }
+/** Parts a new user may still need to download. */
+export interface SetupStatus { opencode: SetupItem; voice: SetupItem; downloadMb: { opencode: number; voice: number } }
 export interface VoiceStatus { state: 'missing' | 'off' | 'loading' | 'ready' | 'error'; detail?: string }
 export interface ChromeStatus { connected: boolean; /** Where the unpacked extension is. */ folder: string; problem?: string }
 export interface FileRef { path: string; sha256?: string; change: 'added' | 'modified' | 'deleted' | 'referenced' }

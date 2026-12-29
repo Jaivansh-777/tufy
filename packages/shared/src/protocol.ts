@@ -23,6 +23,10 @@ export interface Api {
   'chat.send': { params: { text: string; agentId?: string }; result: T.Task };
   /** Wakes a resting agent before the message is ready. */
   'chat.prepare': { params: {}; result: void };
+  'setup.status': { params: {}; result: T.SetupStatus };
+  'setup.install': { params: { what: 'opencode' | 'voice' }; result: void };
+  /** Adds a first agent with sensible settings, connects it and makes it the assistant. */
+  'setup.connect': { params: { preset: string; provider?: 'anthropic' | 'openai' | 'google' | 'openrouter'; key?: string }; result: T.AgentSnapshot };
   'voice.status': { params: {}; result: T.VoiceStatus };
   'voice.start': { params: {}; result: void };
   'voice.transcribe': { params: { pcm: string }; result: string };
@@ -101,6 +105,7 @@ export type CoreEvent =
   | { type: 'terminal.removed'; id: string }
   | { type: 'terminal.data'; id: string; data: string; offset: number }
   | { type: 'browser.changed' }
+  | { type: 'setup'; status: T.SetupStatus }
   | { type: 'voice'; status: T.VoiceStatus }
   | { type: 'chrome'; status: T.ChromeStatus }
   | { type: 'computer'; status: T.ComputerStatus }

@@ -1,3 +1,4 @@
+import path from 'node:path';
 import {
   type Approval, type ApprovalAnswer, type AuditEntry, type PermissionRequest, type PermissionRule, type Settings,
   DEFAULT_SETTINGS, Emitter, PermissionDeniedError, newId,
@@ -63,7 +64,7 @@ export class PermissionEngine {
       if (RISKS.indexOf(c.risk) > RISKS.indexOf(risk)) risk = c.risk;
     }
     let outside = false;
-    if (/^(fs|agent)\.(read|write)$/.test(req.capability) && req.resource.startsWith('/')) {
+    if (/^(fs|agent)\.(read|write)$/.test(req.capability) && path.isAbsolute(req.resource)) {
       if (!human && isSensitivePath(req.resource)) return deny('this path holds credentials or system state');
       const roots = [ctx.workspace, ...this.settings.allowedPaths].filter((x): x is string => !!x);
       outside = !roots.some((r) => isInside(req.resource, r));

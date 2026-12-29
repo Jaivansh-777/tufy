@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 import { stripVTControlCharacters } from 'node:util';
 import { errorMessage } from '@tufy/shared';
+import { GROUP, killGroup } from '@tufy/shared/process';
 import { type AdapterFactory, type AgentOutcome, type AgentTask, AgentError, BaseAdapter, agentEnv, capabilities, cliHealth, findExecutable } from '@tufy/agent-runtime';
 
 /** Wraps any one-shot command. `{prompt}` in the arguments receives the task as one argument, otherwise it goes to stdin. */
@@ -17,13 +18,13 @@ export class GenericCliAdapter extends BaseAdapter {
   protected async doConnect() { if (!this.config.command || !findExecutable(this.config.command)) throw new AgentError(`${this.config.command || 'The command'} was not found on PATH`); this.#ready = true; }
   protected async doDisconnect() { this.#ready = false; this.#kill('SIGKILL'); }
   protected async doInterrupt() { this.#kill('SIGINT'); const c = this.#child; setTimeout(() => { if (this.#child === c) this.#kill('SIGKILL'); }, 2000).unref(); }
-  #kill(sig: NodeJS.Signals) { if (this.#child?.pid) { try { process.kill(-this.#child.pid, sig); } catch { /* already gone */ } } }
+  #kill(sig: NodeJS.Signals) { if (this.#child?.pid) { try { killGroup(this.#child.pid, sig); } catch { /* already gone */ } } }
 
   protected async runTask(task: AgentTask) {
     const template = this.config.args ?? []; const inArgs = template.some((a) => a.includes('{prompt}'));
     const env = await agentEnv(this.config, this.host);
     return new Promise<AgentOutcome['status']>((resolve, reject) => {
-      const child = spawn(this.config.command!, template.map((a) => a.split('{prompt}').join(task.prompt)), { cwd: task.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn(this.config.command!, template.map((a) => a.split('{prompt}').join(task.prompt)), { cwd: task.cwd, env, ...GROUP, stdio: ['pipe', 'pipe', 'pipe'] });
       this.#child = child; const out = new StringDecoder('utf8'); let err = '';
       child.stdout!.on('data', (d: Buffer) => this.emit({ type: 'text', text: stripVTControlCharacters(out.write(d)) }));
       child.stderr!.setEncoding('utf8').on('data', (d: string) => { err = (err + d).slice(-4000); this.emit({ type: 'notice', level: 'info', text: stripVTControlCharacters(d) }); });

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import * as pty from 'node-pty';
 import { type TerminalInfo, Emitter, TufyError, childEnv, newId } from '@tufy/shared';
+import { defaultShell, killGroup } from '@tufy/shared/process';
 
 const SCROLLBACK = 400_000;
 
@@ -21,7 +22,7 @@ export class TerminalManager {
   create(o: CreateTerminal): TerminalInfo {
     const cwd = path.resolve(o.cwd ?? homedir());
     if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new TufyError('bad_cwd', `Folder does not exist: ${cwd}`);
-    const command = o.command ?? process.env.SHELL ?? '/bin/sh'; const args = o.args ?? [];
+    const command = o.command ?? defaultShell(); const args = o.args ?? [];
     const cols = o.cols ?? 100, rows = o.rows ?? 30;
     const proc = pty.spawn(command, args, { name: 'xterm-256color', cwd, cols, rows, env: childEnv({ TERM: 'xterm-256color', COLORTERM: 'truecolor', ...o.env }, { keepCredentials: (o.owner ?? 'user') === 'user' }) });
     const info: TerminalInfo = { id: newId('term'), title: o.title ?? path.basename(command), command, args, cwd, pid: proc.pid, status: 'running', owner: o.owner ?? 'user', createdAt: Date.now(), cols, rows };
@@ -57,7 +58,7 @@ export class TerminalManager {
     const proc = s.proc; if (!proc) return;
     const gone = new Promise<void>((r) => { proc.onExit(() => r()); });
     // The PTY child leads its own process group, so this reaches its descendants too.
-    const kill = (sig: NodeJS.Signals) => { try { process.kill(-proc.pid, sig); } catch { try { proc.kill(sig); } catch { /* already gone */ } } };
+    const kill = (sig: NodeJS.Signals) => { try { killGroup(proc.pid, sig); } catch { try { proc.kill(sig); } catch { /* already gone */ } } };
     kill('SIGHUP'); kill('SIGTERM');
     const t = setTimeout(() => kill('SIGKILL'), 1500);
     await gone; clearTimeout(t);

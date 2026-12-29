@@ -1,0 +1,20 @@
+appId: io.github.jaivansh777.tufy
+productName: Tufy
+copyright: Copyright (c) 2026 Tufy contributors
+directories: { output: dist }
+# Helpers run as separate programs, so they have to be real files.
+asar: false
+npmRebuild: false
+files: ['out/**', 'package.json', '!**/node_modules/node-pty/{deps,src,third_party}/**', '!**/node_modules/**/*.{map,md,ts}']
+artifactName: Tufy-${version}-${os}-${arch}.${ext}
+linux:
+  target: [AppImage, deb]
+  executableName: tufy
+  category: Utility
+  synopsis: A voice assistant that uses your Linux computer
+  description: Talk or type, and the AI agent you choose works in your browser, desktop, terminal and files, with your approval.
+  maintainer: Tufy contributors <272438260+Jaivansh-777@users.noreply.github.com>
+win:
+  target: [nsis]
+nsis: { oneClick: true, perMachine: false }
+publish: null

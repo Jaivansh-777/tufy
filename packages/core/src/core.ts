@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { acpFactories, claudeCodeFactory, codexFactory, genericCliFactory, modelAgentFactory } from '@tufy/agent-adapters';
@@ -9,6 +10,8 @@ import { PROVIDER_DEFAULTS, createProvider } from '@tufy/model-providers';
 import { Orchestrator } from '@tufy/orchestration';
 import { PermissionEngine } from '@tufy/permissions';
 import { type CoreEvent, type HandoffPackage, type PermissionRule, type ProviderConfig, type ProviderStatus, type Settings, type SystemHealth, type Task, type TerminalInfo, type ToolSourceConfig, DEFAULT_SETTINGS, Emitter, Logger, TufyError, Redactor, childEnv, errorMessage } from '@tufy/shared';
+import { shellFor } from '@tufy/shared/process';
+import { Setup } from './setup.ts';
 import { TerminalManager, execCommand } from '@tufy/terminal-runtime';
 import { ToolRegistry, ToolSources, builtinTools, discoverPlugins } from '@tufy/tool-registry';
 import { Voice } from '@tufy/voice';
@@ -25,10 +28,13 @@ export interface CoreOptions {
 }
 
 /** Wires every subsystem together. It has no network surface of its own; see server.ts. */
+/** Free OpenCode models whose providers, by OpenCode's documentation, keep no data and do not train on it. */
+const FREE = ['opencode/deepseek-v4.1-flash-free', 'opencode/hy4-flash-free'];
+
 export class Core {
   readonly events = new Emitter<CoreEvent>(); readonly redactor = new Redactor();
   readonly log: Logger; readonly store: Store; readonly secrets: Secrets; readonly engine: PermissionEngine; readonly agents: Agents; readonly orchestrator: Orchestrator;
-  readonly terminals = new TerminalManager(); readonly registry: ToolRegistry; readonly sources: ToolSources; readonly browser: BrowserManager; readonly computer: ComputerControl; readonly chrome: ChromeBridge; readonly voice: Voice;
+  readonly terminals = new TerminalManager(); readonly registry: ToolRegistry; readonly sources: ToolSources; readonly browser: BrowserManager; readonly computer: ComputerControl; readonly chrome: ChromeBridge; readonly voice: Voice; readonly setup: Setup;
   mcpUrl?: string; settings: Settings; #o: CoreOptions; #started = Date.now(); #timers: NodeJS.Timeout[] = []; #dirtyTerminals = new Set<string>(); #approved = new Set<string>(); #closing?: Promise<void>;
 
   constructor(o: CoreOptions) {
@@ -47,8 +53,8 @@ export class Core {
     this.browser = new BrowserManager({ downloadsDir: dir('downloads'), profilesDir: dir('browser-profiles'), agentsHeadless: o.headless ?? (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY), network: (u) => this.engine.networkDecision(u), raise: (d) => this.computer.raise((c) => /chrom|msedge/i.test(c) && !/--type=/.test(c) && c.split(/[\0 ]/).includes(`--user-data-dir=${d}`)) }); this.browser.onChange.on(() => emit({ type: 'browser.changed' }));
     this.computer = new ComputerControl({ recordingsDir: dir('recordings'), selfPids: () => [process.pid, process.ppid, ...(o.selfPids ?? [])] }, o.computer); this.computer.onStatus.on((status) => emit({ type: 'computer', status }));
     let bridge = this.store.get<BridgeConfig>('settings', 'chrome'); if (!bridge) this.store.put('settings', 'chrome', (bridge = newBridgeConfig())); this.redactor.add(bridge.token); this.redactor.add(bridge.proof);
-    this.chrome = new ChromeBridge(dir('chrome-extension'), bridge, this.log.child('chrome')); this.chrome.onChange.on(() => emit({ type: 'chrome', status: this.chrome.status() })); this.voice = new Voice(path.join(o.dataDir, 'voice')); this.voice.onStatus.on((status) => emit({ type: 'voice', status }));
-    this.registry.register([...builtinTools((c, x) => execCommand('/bin/sh', ['-c', c], { ...x, env: childEnv() })), ...browserTools(this.browser), ...computerTools(this.computer), ...chromeTools(this.chrome, (u) => this.engine.networkDecision(u))]);
+    this.chrome = new ChromeBridge(dir('chrome-extension'), bridge, this.log.child('chrome')); this.chrome.onChange.on(() => emit({ type: 'chrome', status: this.chrome.status() })); this.voice = new Voice(path.join(o.dataDir, 'voice')); this.voice.onStatus.on((status) => emit({ type: 'voice', status })); this.setup = new Setup(o.dataDir, this.voice); this.setup.onStatus.on((status) => emit({ type: 'setup', status }));
+    this.registry.register([...builtinTools((c, x) => execCommand(...shellFor(c), { ...x, env: childEnv() })), ...browserTools(this.browser), ...computerTools(this.computer), ...chromeTools(this.chrome, (u) => this.engine.networkDecision(u))]);
     this.sources = new ToolSources({ registry: this.registry, log: this.log.child('tools'), resolveSecrets: async (v) => this.secrets.resolve(v), exec: (c, a, x) => execCommand(c, a, { ...x, env: childEnv() }) }); this.sources.onChange.on(() => emit({ type: 'tools.changed' }));
 
     this.terminals.onData.on((d) => { this.#dirtyTerminals.add(d.id); emit({ type: 'terminal.data', ...d }); });
@@ -80,6 +86,18 @@ export class Core {
   }
 
   #partner(agentId?: string) { const all = this.agents.list(); const up = all.filter((a) => a.state !== 'disconnected'); return agentId ? all.find((a) => a.config.id === agentId) : up.find((a) => a.config.id === this.settings.chatAgent) ?? up[0]; }
+  /** Adds the first agent for someone who has just installed Tufy. */
+  async connectFirst(p: { preset: string; provider?: 'anthropic' | 'openai' | 'google' | 'openrouter'; key?: string }) {
+    const info = (await this.agents.adapters()).find((a) => a.preset === p.preset); if (!info) throw new TufyError('bad_agent', 'Unknown agent'); if (!info.installed) throw new TufyError('missing', `${info.label} is not installed`);
+    const cwd = path.join(homedir(), 'Tufy'); mkdirSync(cwd, { recursive: true }); const env = { ...info.defaults.env };
+    if (p.key && p.provider) { const name = `opencode.${p.provider}`; this.secrets.set(name, p.key); env[{ anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', google: 'GEMINI_API_KEY', openrouter: 'OPENROUTER_API_KEY' }[p.provider]] = `secret:${name}`; }
+    const { config } = await this.agents.save({ ...info.defaults, name: info.label, kind: info.kind, cwd, env, exposeTools: true, options: { ...info.defaults.options, preset: p.preset } } as Parameters<Agents['save']>[0]);
+    try {
+      let snap = await this.agents.connect(config.id);
+      if (p.preset === 'opencode' && !p.key) { const model = FREE.find((m) => snap.models?.some((x) => x.id === m)); if (model && snap.currentModel !== model) { await this.agents.save({ ...config, model }); snap = await this.agents.connect(config.id); } }
+      this.setSettings({ chatAgent: config.id }); return snap;
+    } catch (e) { await this.agents.remove(config.id).catch(() => {}); throw e; }
+  }
   /** Wakes the assistant's agent while the user is still about to say something. */
   async prepareChat() { const a = this.engine.stopped ? undefined : this.#partner(); if (a) await this.agents.prepare(a.config.id).catch((e) => this.log.warn('agent did not wake', { error: errorMessage(e) })); }
   chat(text: string, agentId?: string): Task {
@@ -123,7 +141,7 @@ export class Core {
     return (this.#closing ??= (async () => {
       // Saved before the processes are killed, so they come back as open sessions rather than failed ones.
       this.#timers.forEach(clearInterval); this.#saveTerminals(); await this.orchestrator.close();
-      await Promise.allSettled([this.agents.disconnectAll(), this.terminals.closeAll(), this.browser.closeAll(), this.sources.closeAll(), this.computer.dispose(), this.chrome.close()]); this.voice.stop(); this.log.info('core stopped'); this.store.close();
+      await Promise.allSettled([this.agents.disconnectAll(), this.terminals.closeAll(), this.browser.closeAll(), this.sources.closeAll(), this.computer.dispose(), this.chrome.close()]); this.voice.stop(); this.setup.close(); this.log.info('core stopped'); this.store.close();
     })());
   }
 }

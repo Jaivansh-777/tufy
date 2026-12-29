@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import path from 'node:path';
 import { z } from 'zod';
 import { type Api, type HandoffPackage, type Method, type ProviderConfig, type ToolSourceConfig, TufyError, newId } from '@tufy/shared';
 import { sourceSchema } from '@tufy/tool-registry';
@@ -6,7 +7,7 @@ import type { Core } from './core.ts';
 
 type Entry<M extends Method> = { schema: z.ZodType; run(p: Api[M]['params'], c: Core): Promise<Api[M]['result']> | Api[M]['result'] };
 const none = z.object({}); const id = z.object({ id: z.string() }); const s = z.string(); const text = z.string().min(1); const access = z.enum(['read', 'write']); const envMap = z.record(s, s); const obj = z.record(s, z.unknown());
-const list = z.array(s.max(20_000)).max(500);
+const absolute = z.string().refine((p) => path.isAbsolute(p), 'Use a full path'); const list = z.array(s.max(20_000)).max(500);
 const handoff = z.object({ id: s, fromTaskId: s, fromAgent: s, toAgentId: s.optional(), createdAt: z.number(), originalTask: s, currentState: s, relevantFiles: z.array(z.object({ path: s, sha256: s.optional(), change: z.enum(['added', 'modified', 'deleted', 'referenced']) })), agentOutput: s, decisions: list, remainingWork: list, knownErrors: list, reported: z.boolean() });
 const hosts = z.array(z.string().trim().min(1).max(253)).max(1000); const size = { cols: z.number().int().min(2).max(1000), rows: z.number().int().min(1).max(1000) };
 
@@ -15,7 +16,7 @@ export const methods: { [M in Method]: Entry<M> } = {
   'system.stop': { schema: none, run: (_, c) => c.emergencyStop() },
   'system.release': { schema: none, run: (_, c) => c.release() },
   'settings.get': { schema: none, run: (_, c) => c.settings },
-  'settings.set': { schema: z.object({ approvals: z.enum(['auto', 'ask']), chatAgent: z.string(), approvalTimeoutSec: z.number().int().min(10).max(3600), allowedPaths: z.array(z.string().startsWith('/')), networkMode: z.enum(['ask', 'allowlist', 'open']), allowedHosts: hosts, blockedHosts: hosts, maxParallelTasks: z.number().int().min(1).max(16) }).partial(), run: (p, c) => c.setSettings(p) },
+  'settings.set': { schema: z.object({ approvals: z.enum(['auto', 'ask']), chatAgent: z.string(), approvalTimeoutSec: z.number().int().min(10).max(3600), allowedPaths: z.array(absolute), networkMode: z.enum(['ask', 'allowlist', 'open']), allowedHosts: hosts, blockedHosts: hosts, maxParallelTasks: z.number().int().min(1).max(16) }).partial(), run: (p, c) => c.setSettings(p) },
 
   'agents.adapters': { schema: none, run: (_, c) => c.agents.adapters() },
   'agents.list': { schema: none, run: (_, c) => c.agents.list() },
@@ -27,9 +28,12 @@ export const methods: { [M in Method]: Entry<M> } = {
   'agents.health': { schema: id, run: (p, c) => c.agents.health(p.id) },
 
   'tasks.list': { schema: none, run: (_, c) => c.orchestrator.list() },
-  'tasks.create': { schema: z.object({ prompt: text, agentId: s, title: s.optional(), cwd: z.string().startsWith('/').optional(), access: access.optional(), dependsOn: z.array(s).optional(), maxRetries: z.number().int().min(0).max(10).optional(), timeoutMs: z.number().int().min(1000).max(86_400_000).optional(), handoffId: s.optional() }), run: (p, c) => c.orchestrator.create(p) },
+  'tasks.create': { schema: z.object({ prompt: text, agentId: s, title: s.optional(), cwd: absolute.optional(), access: access.optional(), dependsOn: z.array(s).optional(), maxRetries: z.number().int().min(0).max(10).optional(), timeoutMs: z.number().int().min(1000).max(86_400_000).optional(), handoffId: s.optional() }), run: (p, c) => c.orchestrator.create(p) },
   'chat.send': { schema: z.object({ text, agentId: s.optional() }), run: (p, c) => c.chat(p.text, p.agentId) },
   'chat.prepare': { schema: none, run: (_, c) => c.prepareChat() },
+  'setup.status': { schema: none, run: (_, c) => c.setup.status() },
+  'setup.install': { schema: z.object({ what: z.enum(['opencode', 'voice']) }), run: (p, c) => c.setup.install(p.what) },
+  'setup.connect': { schema: z.object({ preset: text, provider: z.enum(['anthropic', 'openai', 'google', 'openrouter']).optional(), key: z.string().trim().min(8).max(500).optional() }), run: (p, c) => c.connectFirst(p) },
   'voice.status': { schema: none, run: (_, c) => c.voice.status() },
   'voice.start': { schema: none, run: (_, c) => c.voice.start() },
   'voice.transcribe': { schema: z.object({ pcm: z.string().max(4_000_000) }), run: (p, c) => c.voice.transcribe(p.pcm) },

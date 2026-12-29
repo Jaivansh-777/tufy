@@ -12,6 +12,7 @@
   "scripts": {
     "dev": "pnpm --filter @tufy/desktop dev",
     "build": "pnpm --filter @tufy/desktop build",
+    "package": "pnpm --filter @tufy/desktop package",
     "start": "pnpm --filter @tufy/desktop start",
     "serve": "tsx packages/core/src/cli.ts",
     "voice:setup": "scripts/voice-setup.sh",

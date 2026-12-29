@@ -6,6 +6,10 @@ const RULES: [RegExp, Risk, string][] = [
   [/\bdd\b.*\bof=/, 'critical', 'writes raw data to a device or file'],
   [/>\s*\/dev\/(sd|nvme|vd|mmcblk)/, 'critical', 'writes directly to a disk'],
   [/:\(\)\s*\{.*\};\s*:/, 'critical', 'is a fork bomb'],
+  [/\b(remove-item|ri|del|erase|rd|rmdir)\b.*(\s-r\w*|\s-fo\w*|\s\/[sq]\b)/i, 'critical', 'deletes files recursively or by force'],
+  [/\b(format-volume|clear-disk|initialize-disk|diskpart)\b|\bformat(\.com)?\s+[a-z]:/i, 'critical', 'erases a disk'],
+  [/\b(iex|invoke-expression)\b/i, 'critical', 'runs dynamically built code'],
+  [/\breg(\.exe)?\s+delete\b|\bstop-computer\b|\brestart-computer\b|-verb\s+runas\b/i, 'critical', 'changes the system'],
   [/\b(shutdown|reboot|poweroff|halt)\b/, 'critical', 'powers off or restarts the machine'],
   [/(curl|wget)\b[^|]*\|\s*(sudo\s+)?\S*(sh|bash|zsh|fish|python\d?|node|perl)\b/, 'critical', 'runs code straight from the network'],
   [/\b(sudo|doas|pkexec|su)\b/, 'critical', 'raises privileges'],
@@ -22,6 +26,7 @@ const RULES: [RegExp, Risk, string][] = [
   [/\b(npm|pnpm|yarn|cargo|twine)\s+publish\b/, 'high', 'publishes a package'],
   [/\b(ssh|scp|rsync|nc|ncat|socat)\b/, 'high', 'talks to another machine'],
   [/\b(crontab|systemctl|launchctl)\b/, 'high', 'changes services or schedules'],
+  [/\b(remove-item|del|erase)\b/i, 'high', 'deletes files'],
   [/\brm\b|\bunlink\b/, 'high', 'deletes files'],
   [/\b(eval|exec)\b|\bbase64\s+(-d|--decode)/, 'high', 'runs dynamically built code'],
 ];

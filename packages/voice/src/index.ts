@@ -19,7 +19,7 @@ export class Voice {
   #set(s: VoiceStatus) { this.#status = s; this.onStatus.emit(s); }
 
   start(): Promise<void> {
-    if (this.#ready) return this.#ready; if (!this.installed) return Promise.reject(new TufyError('voice', 'Voice is not set up. Run "pnpm voice:setup"'));
+    if (this.#ready) return this.#ready; if (!this.installed) return Promise.reject(new TufyError('voice', process.platform === 'linux' ? 'Voice is not set up yet. Open Tufy and choose Set up voice, or type here' : 'Voice works on Linux only for now. Type here instead'));
     this.#set({ state: 'loading' }); const c = spawn(path.join(this.#dir, 'venv/bin/python'), ['-I', SCRIPT, this.#dir], { env: { ...childEnv(), MALLOC_ARENA_MAX: '2', MALLOC_TRIM_THRESHOLD_: '65536' }, stdio: ['pipe', 'pipe', 'pipe'] }); this.#child = c; let err = '';
     c.stdin.on('error', () => {}); c.stderr.on('data', (d) => { err = (err + d).slice(-1000); });
     this.#ready = new Promise((ok, no) => {
