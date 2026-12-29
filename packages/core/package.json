@@ -1,0 +1,27 @@
+{
+  "name": "@tufy/core",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tufy/shared": "workspace:*",
+    "@tufy/permissions": "workspace:*",
+    "@tufy/terminal-runtime": "workspace:*",
+    "@tufy/agent-runtime": "workspace:*",
+    "@tufy/agent-adapters": "workspace:*",
+    "@tufy/model-providers": "workspace:*",
+    "@tufy/tool-registry": "workspace:*",
+    "@tufy/browser-control": "workspace:*",
+    "@tufy/computer-control": "workspace:*",
+    "@tufy/orchestration": "workspace:*",
+    "ws": "^8.23.4",
+    "zod": "^4.6.7",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@tufy/chrome-bridge": "workspace:*",
+    "@tufy/voice": "workspace:*"
+  }
+}

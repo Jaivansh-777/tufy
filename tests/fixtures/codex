@@ -1,0 +1,8 @@
+#!/usr/bin/env node
+if (process.argv.includes('--version')) { console.log('codex-cli 0.0.0-fake'); process.exit(0); }
+let s = ''; process.stdin.on('data', (d) => (s += d)).on('end', () => {
+  const out = (m) => console.log(JSON.stringify(m)); out({ type: 'thread.started', thread_id: 'th1' }); out({ type: 'turn.started' });
+  if (s.includes('FAIL')) { out({ type: 'turn.failed', error: { message: 'quota' } }); process.exit(1); }
+  out({ type: 'item.completed', item: { id: 'i1', type: 'command_execution', command: 'ls', aggregated_output: 'a', exit_code: 0, status: 'completed' } });
+  out({ type: 'item.completed', item: { id: 'i2', type: 'agent_message', text: JSON.stringify(process.argv.slice(2)) } }); out({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 2 } });
+});

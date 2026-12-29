@@ -1,0 +1,71 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'; import { createServer } from 'node:http'; import type { AddressInfo } from 'node:net'; import path from 'node:path'; import WebSocket from 'ws'; import { afterAll, beforeAll, describe, expect, it } from 'vitest'; import { FIX, Harness, boot, tmp } from '../fixtures/harness.ts';
+import type { ComputerBackend, Input } from '../../packages/computer-control/src/index.ts';
+const sent: Input[] = []; const win = (id: string, app: string, pid: number) => ({ id, title: app, app, pid, active: false, x: 100, y: 100, width: 200, height: 100 }); const windows = [win('calc', 'kcalc', 1), win('sh', 'konsole', 2), win('anon', '', 3), win('me', 'electron', process.pid)]; let steal = false; const yes = { supported: true };
+const opened: unknown[] = []; const fake: ComputerBackend = { platform: 'test', name: 'fake', features: async () => ({ screenshot: yes, mouse: yes, keyboard: yes, windows: yes, accessibility: yes, recording: yes }), screenshot: async () => Buffer.from('png'), desktop: async () => ({ windows, screen: { width: 1000, height: 1000 } }), focus: async (id) => { for (const w of windows) w.active = steal ? w.id === 'me' : w.id === id; }, input: async (i) => { sent.push(i); }, accessibilityTree: async () => [], accessibilityAction: async () => {}, startRecording: async () => async () => {}, findApp: async (n) => (n === 'chrome' ? { name: 'Google Chrome', file: '/x.desktop', id: 'google-chrome' } : undefined), open: async (a, url) => { opened.push([a?.id, url]); }, dispose: async () => {} };
+let h: Harness; beforeAll(async () => { const plugins = tmp('plugins'); mkdirSync(path.join(plugins, 'hello')); writeFileSync(path.join(plugins, 'hello/tufy-plugin.json'), JSON.stringify({ name: 'Hello', source: { type: 'cli', tools: [{ name: 'greet', description: 'Greets', command: 'echo', args: ['hello', '{who}'], inputSchema: { type: 'object', properties: { who: { type: 'string' } }, required: ['who'] } }] } })); h = await boot({ computer: fake, pluginDirs: [plugins, path.join(import.meta.dirname, '../../examples/plugins')] }); }); afterAll(() => h.close());
+const agent = { type: 'agent', id: 'ag', name: 'Ag' } as const; const call = (id: string, input: object, workspace = tmp()) => h.server.core.registry.call(id, input as never, { actor: agent, workspace }); const text = (r: any) => r.content.map((c: any) => c.text).join('');
+const answering = async <T>(p: Promise<T>, answer: 'allow-once' | 'allow-session' | 'deny' = 'allow-once') => { p.catch(() => {}); const a = await h.approval(); await h.call('approvals.answer', { id: a.id, answer }); return p; };
+
+describe('automatic approval', () => {
+  it('acts without asking, except for destructive commands, terminals and credentials', async () => {
+    await h.call('settings.set', { approvals: 'auto' }); await h.until(async () => (await h.call('computer.status')).control === 'agents');
+    try {
+      const dir = tmp(); expect(text(await call('terminal_run', { command: 'echo ok' }, dir))).toContain('ok'); await call('fs_write', { path: path.join(tmp(), 'out.txt'), content: 'x' }, dir);
+      expect(text(await call('computer_open', { app: 'chrome', url: 'https://example.com/?q=a b' }))).toContain('Opened Google Chrome'); expect(opened).toEqual([['google-chrome', 'https://example.com/?q=a%20b']]);
+      await expect(call('computer_open', { app: 'chrome', url: 'file:///etc/passwd' })).rejects.toThrow('Only http'); await expect(call('computer_open', { app: 'nope' })).rejects.toThrow('not found'); await expect(call('fs_read', { path: '/etc/shadow' })).rejects.toThrow('credentials'); expect(await h.call('approvals.list')).toEqual([]);
+      const rm = call('terminal_run', { command: 'rm -rf x' }, dir); await expect(answering(rm, 'deny')).rejects.toThrow('Denied'); await expect(answering(call('computer_type', { window: 'sh', text: 'ls' }), 'deny')).rejects.toThrow('Denied');
+      await h.call('settings.set', { blockedHosts: ['evil.test'] }); await expect(call('computer_open', { url: 'https://evil.test' })).rejects.toThrow('network policy');
+    } finally { await h.call('settings.set', { approvals: 'ask', blockedHosts: [] }); await h.until(async () => (await h.call('computer.status')).control === 'human'); sent.length = 0; }
+  });
+});
+describe('server', () => {
+  it('rejects bad tokens, unauthenticated calls, foreign hosts and browser origins', async () => {
+    const code = (first: object, headers = {}) => new Promise((r) => { const ws = new WebSocket(`ws://127.0.0.1:${h.server.port}`, { headers }); ws.on('open', () => ws.send(JSON.stringify(first))); ws.on('close', r); ws.on('error', () => r('refused')); });
+    expect(await code({ type: 'auth', token: 'nope' })).toBe(4003); expect(await code({ type: 'call', id: 1, method: 'system.health', params: {} })).toBe(4001); expect(await code({ type: 'auth', token: h.server.token }, { host: 'evil.com' })).toBe('refused'); expect((await fetch(`http://127.0.0.1:${h.server.port}/mcp`, { method: 'POST' })).status).toBe(401); expect((await fetch(`http://127.0.0.1:${h.server.port}/mcp`, { method: 'POST', headers: { origin: 'https://evil.com' } })).status).toBe(403);
+  });
+  it('validates parameters', async () => { await expect(h.call('tasks.create', { prompt: '' } as never)).rejects.toMatchObject({ code: 'bad_input' }); await expect(h.call('constructor' as never)).rejects.toThrow('Unknown method'); });
+});
+describe('terminals', () => {
+  it('runs several sessions with input, interrupt, exit codes and folder tracking', async () => {
+    const dir = tmp(); const [a, b] = await Promise.all([h.call('terminals.create', { command: '/bin/sh', cwd: dir }), h.call('terminals.create', { command: '/bin/sh', cwd: dir })]); await h.call('terminals.write', { id: a.id, data: 'cd / && echo A$((1+1))\n' }); await h.call('terminals.write', { id: b.id, data: 'sleep 30\n' });
+    await h.until(async () => (await h.call('terminals.snapshot', { id: a.id })).data.includes('A2')); expect((await h.call('terminals.list')).find((t) => t.id === a.id)?.cwd).toBe('/'); await new Promise((r) => setTimeout(r, 150)); await h.call('terminals.interrupt', { id: b.id }); await h.call('terminals.write', { id: b.id, data: 'exit 7\n' }); expect((await h.until(async () => (await h.call('terminals.list')).find((t) => t.id === b.id && t.status === 'exited'))).exitCode).toBe(7); expect((await h.call('terminals.snapshot', { id: b.id })).data).not.toContain('A2');
+    await h.call('terminals.close', { id: a.id }); await expect(h.call('terminals.write', { id: b.id, data: 'x' })).rejects.toThrow('exited');
+  });
+});
+describe('tools', () => {
+  it('connects a real MCP server over stdio and calls it after approval', async () => {
+    const s = await h.call('sources.save', { config: { type: 'mcp-stdio', id: 'demo', name: 'Demo', enabled: true, command: process.execPath, args: [path.join(FIX, 'mcp-server.mjs')], env: { GIVEN: 'yes' } } }); expect(s).toMatchObject({ state: 'connected', toolCount: 2, server: 'demo 1.0.0' });
+    expect(text(await answering(call('demo_add', { a: 2, b: 3 })))).toBe('5'); await expect(answering(call('demo_add', { a: 2, b: 3 }), 'deny')).rejects.toThrow('Denied'); await expect(call('demo_add', { a: 'x' })).rejects.toThrow('Invalid input'); process.env.X_API_KEY = 'leak'; await h.call('sources.reconnect', { id: 'demo' }); delete process.env.X_API_KEY; expect(text(await answering(call('demo_env', { name: 'X_API_KEY' })))).toBe('unset'); expect(text(await h.call('tools.call', { id: 'demo_env', input: { name: 'GIVEN' } }))).toBe('yes'); expect((await h.call('tools.executions')).map((e) => e.status)).toEqual(expect.arrayContaining(['succeeded', 'denied']));
+    await h.call('tools.setEnabled', { id: 'demo_add', enabled: false }); await expect(call('demo_add', { a: 1, b: 1 })).rejects.toThrow('turned off');
+  });
+  it('reports a broken MCP server without breaking anything else', async () => { const s = await h.call('sources.save', { config: { type: 'mcp-stdio', id: 'broken', name: 'B', enabled: true, command: 'false', args: [] } }); expect(s.state).toBe('error'); expect((await h.call('tools.list')).length).toBeGreaterThan(10); });
+  it('runs the example plugin in the workspace', async () => {
+    const dir = tmp('repo'); const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd: dir, encoding: 'utf8' }).trim(); git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'first commit');
+    const p = await h.until(async () => (await h.call('sources.list')).find((x) => x.config.id === 'git-tools')); await h.call('sources.save', { config: { ...p.config, enabled: true } });
+    expect(text(await answering(call('git-tools_git_log', {}, dir)))).toContain('first commit'); expect(text(await answering(call('git-tools_git_show', { commit: git('rev-parse', 'HEAD') }, dir)))).toContain('first commit'); await expect(call('git-tools_git_show', { commit: '--output=x' }, dir)).rejects.toThrow();
+  });
+  it('keeps plugins off until enabled and passes arguments safely', async () => { const p = await h.until(async () => (await h.call('sources.list')).find((s) => s.config.id === 'hello')); expect(p.state).toBe('disabled'); await h.call('sources.save', { config: { ...p.config, enabled: true } }); expect(text(await answering(call('hello_greet', { who: '$(id); y' })))).toContain('hello $(id); y'); await expect(call('hello_greet', { who: '--help' })).rejects.toThrow('dash'); });
+  it('calls HTTP tools with encoded parameters and secret headers', async () => {
+    let seen: any; const srv = createServer((q, r) => { seen = { url: q.url, key: q.headers['x-key'] }; r.end('ok'); }); await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r)); await h.call('secrets.set', { name: 'web', value: 'web-secret-1' });
+    await h.call('sources.save', { config: { type: 'http', id: 'web', name: 'Web', enabled: true, tools: [{ name: 'get', description: '', method: 'GET', url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/items/{id}`, headers: { 'x-key': 'secret:web' }, inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } }] } });
+    expect(text(await answering(call('web_get', { id: '../a?b' })))).toBe('HTTP 200\nok'); expect(seen).toEqual({ url: '/items/..%2Fa%3Fb', key: 'web-secret-1' }); srv.close();
+  });
+});
+describe('browser', () => {
+  it('drives a page, keeps agents to approved hosts, and saves downloads', async () => {
+    const srv = createServer((q, r) => { if (q.url === '/file') return void r.writeHead(200, { 'content-disposition': 'attachment; filename="../../x.txt"' }).end('data'); if (q.url === '/away') return void r.writeHead(302, { location: `http://localhost:${port}/` }).end(); r.writeHead(200, { 'content-type': 'text/html' }).end(`<title>T</title><input aria-label="Name"><button onclick="document.title='Hi '+document.querySelector('input').value">Go</button><a href="/file">Get</a><a href="http://localhost:${port}/">Out</a>`); }); await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r)); const port = (srv.address() as AddressInfo).port;
+    expect(text(await answering(call('browser_navigate', { url: `http://127.0.0.1:${port}/` })))).toContain('HTTP 200: T'); const snap = text(await call('browser_snapshot', {})); const ref = (name: string) => new RegExp(`"${name}"[^\\n]*\\[ref=(\\w+)\\]`).exec(snap)![1]; await answering(call('browser_type', { ref: ref('Name'), text: 'Ada' }), 'allow-session'); await call('browser_click', { ref: ref('Go') }); expect(text(await call('browser_tabs', { action: 'list' }))).toContain('Hi Ada');
+    await call('browser_click', { ref: ref('Get') }); const s = await h.until(async () => (await h.call('browser.sessions')).find((x) => x.downloads.length)); expect(path.basename(s.downloads[0]!.path)).toMatch(/^\d+-.*x\.txt$/); expect(s.downloads[0]!.path.startsWith(path.join(h.dataDir, 'downloads'))).toBe(true); expect(readFileSync(s.downloads[0]!.path, 'utf8')).toBe('data');
+    await call('browser_click', { ref: ref('Out') }); expect((await h.call('browser.sessions'))[0]!.tabs[0]!.url).toContain('127.0.0.1'); await expect(answering(call('browser_navigate', { url: `http://127.0.0.1:${port}/away` }))).rejects.toThrow('not approved'); await expect(call('browser_navigate', { url: 'file:///etc/passwd' })).rejects.toThrow('Only http'); expect((await call('browser_screenshot', {})).content[0]).toMatchObject({ type: 'image' });
+    const mine = await h.call('browser.open', {}); expect(mine.owner).toBe('user'); expect(mine.tabs).toHaveLength(1); await h.call('browser.close', { id: mine.id }); srv.closeAllConnections(); srv.close();
+  });
+});
+describe('computer control', () => {
+  it('needs a handover, protects Tufy itself, and checks focus before input', async () => {
+    const click = { window: 'calc', x: 100, y: 50 }; await expect(call('computer_click', click)).rejects.toThrow('user is in control'); await h.call('computer.control', { control: 'agents' }); await answering(call('computer_click', click), 'allow-session'); expect(sent).toEqual([{ kind: 'click', fx: 0.2, fy: 0.15, button: 'left', count: 1 }]);
+    await expect(call('computer_click', { ...click, window: 'me' })).rejects.toThrow('cannot be controlled'); await expect(call('computer_click', { ...click, x: 900 })).rejects.toThrow('outside the window'); await expect(call('computer_key', { window: 'calc', keys: 'ctrl+alt+t' })).rejects.toThrow('desktop shortcut'); steal = true; await expect(call('computer_click', click)).rejects.toThrow(/cannot be controlled|did not take focus/); steal = false;
+    await answering(call('computer_type', { window: 'anon', text: 'a' }), 'allow-session'); await expect(answering(call('computer_type', { window: 'anon', text: 'b' }), 'deny')).rejects.toThrow('Denied'); sent.pop();
+    await answering(call('computer_type', { window: 'sh', text: 'ls' }), 'allow-session'); const again = call('computer_type', { window: 'sh', text: 'rm x' }); await expect(answering(again, 'deny')).rejects.toThrow('Denied'); expect(sent).toHaveLength(2); await h.call('computer.control', { control: 'paused' }); await expect(call('computer_screenshot', {})).rejects.toThrow('paused');
+  });
+});

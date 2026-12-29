@@ -1,0 +1,35 @@
+{
+  "name": "tufy",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "packageManager": "pnpm@12.31.0",
+  "type": "module",
+  "description": "A voice assistant that uses your Linux computer, powered by the AI agent you already have.",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @tufy/desktop dev",
+    "build": "pnpm --filter @tufy/desktop build",
+    "start": "pnpm --filter @tufy/desktop start",
+    "serve": "tsx packages/core/src/cli.ts",
+    "voice:setup": "scripts/voice-setup.sh",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --project unit --project integration",
+    "test:live": "vitest run --project live",
+    "test:e2e": "pnpm build && vitest run --project e2e"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "playwright": "^1.66.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
+  }
+}

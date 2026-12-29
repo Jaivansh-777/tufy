@@ -1,0 +1,14 @@
+{
+  "name": "@tufy/chrome-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@tufy/permissions": "workspace:*",
+    "@tufy/shared": "workspace:*",
+    "@tufy/tool-registry": "workspace:*",
+    "ws": "^8.23.4"
+  }
+}

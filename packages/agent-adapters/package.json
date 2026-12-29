@@ -1,0 +1,15 @@
+{
+  "name": "@tufy/agent-adapters",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tufy/shared": "workspace:*",
+    "@tufy/agent-runtime": "workspace:*",
+    "@tufy/model-providers": "workspace:*"
+  }
+}

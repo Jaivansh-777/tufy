@@ -1,0 +1,17 @@
+{
+  "name": "@tufy/tool-registry",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tufy/shared": "workspace:*",
+    "@tufy/permissions": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "ajv": "^8.17.1",
+    "zod": "^4.6.7"
+  }
+}

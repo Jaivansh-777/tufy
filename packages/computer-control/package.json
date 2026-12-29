@@ -1,0 +1,17 @@
+{
+  "name": "@tufy/computer-control",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tufy/shared": "workspace:*",
+    "@tufy/tool-registry": "workspace:*",
+    "@tufy/permissions": "workspace:*",
+    "@tufy/agent-runtime": "workspace:*",
+    "@tufy/terminal-runtime": "workspace:*"
+  }
+}

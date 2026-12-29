@@ -1,0 +1,12 @@
+{
+  "name": "Git tools",
+  "description": "Read-only git information for the current workspace.",
+  "version": "1.0.0",
+  "source": {
+    "type": "cli",
+    "tools": [
+      { "name": "git_log", "description": "Shows recent commits.", "command": "git", "args": ["log", "--oneline", "-n", "20"], "inputSchema": { "type": "object", "properties": {} } },
+      { "name": "git_show", "description": "Shows one commit.", "command": "git", "args": ["show", "--stat", "{commit}"], "inputSchema": { "type": "object", "properties": { "commit": { "type": "string", "pattern": "^[0-9a-f]{4,40}$" } }, "required": ["commit"] } }
+    ]
+  }
+}

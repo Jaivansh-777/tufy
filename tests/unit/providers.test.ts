@@ -1,0 +1,16 @@
+import { createServer, type Server } from 'node:http'; import type { AddressInfo } from 'node:net'; import { afterEach, describe, expect, it } from 'vitest';
+import { createProvider } from '../../packages/model-providers/src/index.ts'; import type { ProviderKind } from '../../packages/shared/src/index.ts';
+let server: Server | undefined; afterEach(() => server?.close());
+async function serve(body: string, status = 200) { const seen: any = {}; server = createServer((q, r) => { let b = ''; q.on('data', (d) => (b += d)).on('end', () => { Object.assign(seen, { url: q.url, headers: q.headers, body: b && JSON.parse(b) }); r.writeHead(status); for (const c of body.match(/[\s\S]{1,17}/g) ?? []) r.write(c); r.end(); }); }); await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r)); return { seen, url: `http://127.0.0.1:${(server!.address() as AddressInfo).port}` }; }
+const sse = (...e: object[]) => e.map((x) => `data: ${JSON.stringify(x)}\n\n`).join('');
+const cases: [ProviderKind, string, string, string][] = [
+  ['openai', sse({ choices: [{ delta: { content: 'he' } }] }, { choices: [{ delta: { content: 'y é' } }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 2 } }) + 'data: [DONE]\n\n', '/chat/completions', 'authorization'],
+  ['anthropic', sse({ type: 'message_start', message: { usage: { input_tokens: 3 } } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'hey é' } }, { type: 'message_delta', usage: { output_tokens: 2 } }), '/v1/messages', 'x-api-key'],
+  ['google', sse({ candidates: [{ content: { parts: [{ text: 'hidden', thought: true }, { text: 'hey é' }] } }], usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 2 } }), '/models/m:streamGenerateContent?alt=sse', 'x-goog-api-key'],
+  ['ollama', '{"message":{"content":"hey"}}\n{"message":{"content":" é"}}\n{"done":true,"prompt_eval_count":3,"eval_count":2}\n', '/api/chat', ''],
+];
+describe('providers', () => {
+  it.each(cases)('%s streams text and usage', async (kind, body, url, header) => { const s = await serve(body); const p = createProvider({ id: 'p', kind, name: kind, baseUrl: s.url }, 'k123'); const parts: string[] = []; const r = await p.generate({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }, (t) => parts.push(t)); expect(r).toEqual({ text: 'hey é', usage: { inputTokens: 3, outputTokens: 2 } }); expect(parts.join('')).toBe('hey é'); expect(s.seen.url).toBe(url); if (header) expect(s.seen.headers[header]).toContain('k123'); });
+  it('reads a custom response path', async () => { const s = await serve('{"out":{"answer":"hi"}}'); expect((await createProvider({ id: 'p', kind: 'custom-http', name: 'c', baseUrl: s.url, options: { responsePath: 'out.answer' } }).generate({ model: '', messages: [{ role: 'user', content: 'x' }] })).text).toBe('hi'); });
+  it('reports server errors, missing keys and plain HTTP', async () => { const s = await serve('{"error":{"message":"no credit"}}', 402); await expect(createProvider({ id: 'p', kind: 'openai', name: 'O', baseUrl: s.url }, 'k').listModels()).rejects.toThrow('O answered 402: no credit'); expect(() => createProvider({ id: 'p', kind: 'openai', name: 'O' })).toThrow('needs an API key'); expect(() => createProvider({ id: 'p', kind: 'openai', name: 'O', baseUrl: 'http://example.com' }, 'k')).toThrow('plain HTTP'); });
+});

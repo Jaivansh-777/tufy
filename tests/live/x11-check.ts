@@ -1,0 +1,9 @@
+// Runs inside the container started by tests/live/x11.sh, on Xvfb with a real window manager.
+import { spawn } from 'node:child_process'; import { statSync } from 'node:fs'; import { ComputerControl, LinuxBackend, computerTools } from '../../packages/computer-control/src/index.ts';
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms)); const c = new ComputerControl({ recordingsDir: '/tmp', selfPids: () => [] }, new LinuxBackend({ DISPLAY: process.env.DISPLAY, XDG_SESSION_TYPE: 'x11' })); const st = await c.setControl('agents'); console.log(Object.entries(st.features).map(([k, v]) => `${k}:${v.supported}`).join(' '));
+const tool = (id: string, i: object) => computerTools(c).find((t) => t.id === id)!.execute(i as never, { actor: { type: 'agent', id: 'a', name: 'A' }, signal: AbortSignal.timeout(20_000) }); await c.record(true);
+let out = ''; const app = spawn('zenity', ['--entry', '--title', 'Probe'], { stdio: ['ignore', 'pipe', 'ignore'] }); app.stdout.on('data', (d) => { out += d; }); const other = spawn('xterm', ['-title', 'Other']); await wait(2500);
+const d = await c.desktop(); console.log(d.windows.map((w) => `${w.title}/${w.app}${w.active ? '*' : ''}`).join(', ')); const w = d.windows.find((x) => x.title === 'Probe')!;
+await tool('computer_type', { window: w.id, text: 'Hi & bye!' }); await tool('computer_key', { window: w.id, keys: 'enter' }); await wait(500); console.log('typed into the right window:', JSON.stringify(out));
+const o = (await c.desktop()).windows.find((x) => x.title === 'Other')!; await tool('computer_click', { window: o.id, x: 20, y: 20 }); await tool('computer_scroll', { window: o.id, x: 20, y: 20, dy: 1 }); const shot = await c.screenshot(); const rec = await c.record(false); other.kill();
+const ok = out === 'Hi & bye!\n' && shot.data.length > 1000 && statSync(rec.path!).size > 1000; console.log('screenshot and recording ok:', ok); await c.dispose(); process.exit(ok ? 0 : 1);

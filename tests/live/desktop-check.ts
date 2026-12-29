@@ -1,0 +1,11 @@
+// Drives a real application on a private virtual desktop: tests/live/desktop.sh. Never run it on your own session.
+import { ComputerControl, LinuxBackend, computerTools } from '../../packages/computer-control/src/index.ts'; import { spawn } from 'node:child_process';
+if (process.env.TUFY_VIRTUAL !== '1') throw new Error('Run this through tests/live/desktop.sh');
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms)); const env = { ...process.env, QT_LINUX_ACCESSIBILITY_ALWAYS_ON: '1' }; const signal = AbortSignal.timeout(50_000); const actor = { type: 'agent', id: 'a', name: 'A' } as const;
+async function check(label: string, backend: LinuxBackend, platform: string) {
+  const app = spawn('kcalc', [], { env: { ...env, QT_QPA_PLATFORM: platform }, stdio: 'ignore' }); const c = new ComputerControl({ recordingsDir: '/tmp', selfPids: () => [] }, backend); await c.setControl('agents'); const tool = (id: string, i: object) => computerTools(c).find((t) => t.id === id)!.execute(i as never, { actor, signal });
+  let w; for (let i = 0; i < 40 && !w; i++) { await wait(250); w = (await c.desktop()).windows.find((x) => /kcalc/i.test(x.app)); } if (!w) throw new Error(`kcalc window not found: ${JSON.stringify(await c.desktop())} ${JSON.stringify((await c.status()).features.windows)} DISPLAY=${process.env.DISPLAY}`); console.log(label, 'window', w.title, `${w.width}x${w.height}`); await wait(800);
+  { const nodes = await c.tree(w.pid!); const b = (n: string) => nodes.find((x) => x.name === n && x.actions.length)!; console.log(label, 'controls', nodes.length); for (const n of ['Six', 'Multiply', 'Seven', 'Equals']) { const x = b(n); if (!x) throw new Error(`no button ${n}: ${nodes.filter((q) => q.actions.length).map((q) => q.name).join(' ')}`); await tool('computer_act', { window: w.id, ref: x.ref, name: x.name, action: x.actions.find((a) => /press|click/i.test(a)) ?? x.actions[0] }); await wait(120); } }
+  const after = await c.tree(w.pid!); const ok = after.some((n) => /^\s*42\s*$/.test(n.name)); console.log(label, 'result 42 shown:', ok); if (!ok) console.log(after.map((n) => n.name).filter(Boolean).slice(0, 30).join(' | ')); app.kill(); await c.dispose(); return ok;
+}
+process.exit((await check('wayland', new LinuxBackend({ ...process.env, XDG_SESSION_TYPE: 'wayland' }), 'wayland')) ? 0 : 1);

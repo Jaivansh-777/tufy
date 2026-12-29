@@ -1,0 +1,15 @@
+{
+  "name": "@tufy/terminal-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./exec": "./src/exec.ts"
+  },
+  "dependencies": {
+    "@tufy/shared": "workspace:*",
+    "node-pty": "^1.1.0"
+  }
+}

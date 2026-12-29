@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+// Speaks the parts of Claude Code's stream-json protocol that the adapter uses.
+import { createInterface } from 'node:readline'; const out = (m) => process.stdout.write(JSON.stringify(m) + '\n'); let stop = false;
+if (process.argv.includes('--version')) { console.log('0.0.0 (fake)'); process.exit(0); }
+const wait = new Map(); const delta = (text) => out({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
+createInterface({ input: process.stdin }).on('line', async (l) => {
+  const m = JSON.parse(l);
+  if (m.type === 'control_request') { if (m.request.subtype === 'interrupt') stop = true; out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { models: [{ value: 'haiku', displayName: 'Haiku' }] } : {} } }); }
+  if (m.type === 'control_response') wait.get(m.response.request_id)?.(m.response.response);
+  if (m.type === 'user') {
+    stop = false; const text = m.message.content; out({ type: 'system', subtype: 'init', session_id: 'abc', model: 'fake-model' });
+    if (text.includes('BASH')) {
+      const command = /BASH (.+)/.exec(text)[1]; out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'u1', name: 'Bash', input: { command } }] } });
+      const r = await new Promise((r) => { wait.set('q1', r); out({ type: 'control_request', request_id: 'q1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command } } }); });
+      out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'u1', content: r.behavior, is_error: r.behavior !== 'allow' }] } }); delta(r.behavior);
+    } else if (text.includes('SLOW')) { for (let i = 0; i < 200 && !stop; i++) { delta(`${i} `); await new Promise((r) => setTimeout(r, 50)); } } else delta('hello');
+    out({ type: 'result', subtype: stop ? 'error_during_execution' : 'success', is_error: stop, result: 'hello', total_cost_usd: 0.01, usage: { input_tokens: 3, output_tokens: 4 } });
+  }
+});
